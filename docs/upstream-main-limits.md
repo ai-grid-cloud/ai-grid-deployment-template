@@ -44,6 +44,7 @@ template's earlier library branch didn't have.
 | L19 | Merged into L18 | — |
 | L20 | Model runtimes pull only from `registry.stage.redhat.io` (pre-release nightlies) | Requires a stage login: `make prereqs` reports `FAIL`, `make bootstrap` stops |
 | L21 | Nothing labels the Submariner gateway nodes | `make bootstrap` and `make site-import` label two workers on each cluster; `make site-check` checks a site can get them |
+| L22 | No input for a Git server's private CA | `certs/git/HOST.pem` for Argo CD (`make bootstrap`, `make git-ca`) and `consoleTrustedCA` for the console |
 
 ## Losses compared with the earlier library branch
 
@@ -494,3 +495,23 @@ only warns; single-node OpenShift needs one gateway node. `make site-check` repo
 **Fix: upstream PR** that labels the gateway nodes on every root the library
 ships, such as by moving the `submariner-gateway-nodes` Policy out of
 `cluster-config` into `apps/acm`, choosing two nodes rather than every worker.
+
+## L22: no input for a Git server's private CA
+
+The console chart's `backend.trustedCABundle` (console #201, in the library from
+`a7628e6`) lets the console's backend trust a private CA, but
+`apps/console/application.yaml` doesn't set it and the library has no input for
+it: a deployment edits the file in its fork. Argo CD needs the same CA in
+`openshift-gitops/argocd-tls-certs-cm`, and the library's bootstrap doesn't add
+it, so on a Git server with a private CA the hub can't read its own repository
+([private CAs](https://github.com/ai-grid-cloud/ai-grid-cluster-gitops/blob/a7628e63e6ae9b5a236d6155779515c01f280a19/apps/console/README.md#private-cas)).
+
+**Template:** `consoleTrustedCA` in `root/inputs.env` sets the console's value
+(`none` leaves it unset, so an older pinned chart still renders), and
+`scripts/git-ca.sh` adds each `certs/git/HOST.pem` to Argo CD's list before
+`make bootstrap` applies the root, and writes the console's ConfigMap
+([a Git server with a private CA](install/02-repositories.md#a-git-server-with-a-private-ca)).
+
+**Fix: upstream PR** that takes the console's trusted CAs as an input, and has
+the bootstrap add a Git server's CA to Argo CD.
+

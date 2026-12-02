@@ -75,7 +75,7 @@ localize "$tpl/root"; g -C "$tpl" init -q && g -C "$tpl" add -A && g -C "$tpl" c
 mine="$T/mine-root"; mkdir -p "$mine"; cp -R "$tpl/scripts" "$tpl/root" "$tpl/apps" "$tpl/hub" "$mine/"
 g -C "$mine" init -q && g -C "$mine" add -A && g -C "$mine" commit -qm "Initial commit"
 printf '%s\n' deploymentRepoURL=https://github.com/acme/deploy.git deploymentRevision=main \
-  catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library > "$mine/root/inputs.env"
+  catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library consoleTrustedCA=none > "$mine/root/inputs.env"
 fill_catalog "$mine"
 g -C "$mine" add -A && g -C "$mine" commit -qm "set our names"
 
@@ -96,7 +96,7 @@ mk_pair() { # name: a template at lib2's pin and a deployment from it with its i
   mine="$T/mine-$1"; mkdir -p "$mine"; cp -R "$tpl/scripts" "$tpl/root" "$tpl/apps" "$tpl/hub" "$mine/"
   g -C "$mine" init -q && g -C "$mine" add -A && g -C "$mine" commit -qm "Initial commit"
   printf '%s\n' deploymentRepoURL=https://github.com/acme/deploy.git deploymentRevision=main \
-    catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library > "$mine/root/inputs.env"
+    catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library consoleTrustedCA=none > "$mine/root/inputs.env"
   fill_catalog "$mine"; g -C "$mine" add -A && g -C "$mine" commit -qm "set our names"
 }
 keep_tpl=$tpl keep_mine=$mine
@@ -203,7 +203,7 @@ else
   t "  ... then add inputs.env and commit" 0 "^  git add root/inputs.env && git commit$" cat "$T/out"
   # What set-inputs.sh writes (it reads the clusters, so the test writes it), then the printed steps.
   printf '%s\n' deploymentRepoURL=https://github.com/acme/deploy.git deploymentRevision=main \
-    catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library > "$mine/root/inputs.env"
+    catalogRepoURL=https://github.com/acme/catalog.git catalogRevision=main keycloakOverlay=core hubCertManager=library consoleTrustedCA=none > "$mine/root/inputs.env"
   finish() { (cd "$mine" && g rm -q root/inputs.yaml && g add root/inputs.env && g commit -q --no-edit && git status --porcelain); }
   t "  ... and those steps finish the merge, leaving nothing else" 0 "^$" finish
 fi

@@ -56,6 +56,16 @@ ENVS=(CATALOG_TOKEN_FILE="$T/none")
 t "a missing token file stops before the wait" 1 "no catalog token in $T/none: .*page 2" "Waiting|library create-secrets ran"
 ENVS=()
 
+# With certs/git, its ConfigMap is written before the library script, whose restart loads it.
+printf '#!/bin/bash\necho "git-ca $*"\n' > "$D/scripts/git-ca.sh"; chmod +x "$D/scripts/git-ca.sh"
+t "writes the Git CA ConfigMap (git-ca.sh console)" 0 "^git-ca console" "Waiting"
+out=$(env HOME="$T/home" PATH="$T/bin:$PATH" STUB_DIR="$W" LIBRARY="$T/lib" CONSOLE_WAIT_SECONDS=2 CONSOLE_WAIT_INTERVAL=1 \
+  "$D/scripts/create-console-secrets.sh" 2>&1) || true
+a=$(grep -n "^git-ca console" <<<"$out" | cut -d: -f1); b=$(grep -n "library create-secrets ran" <<<"$out" | cut -d: -f1)
+total=$((total+1))
+if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then echo "   ok     ... before the library script, whose restart then loads it"
+else fails=$((fails+1)); echo "   FAIL   ... before the library script, whose restart then loads it"; echo "$out"; fi
+
 W="$T/not-ready"; mkdir -p "$W"; printf 'Synced Progressing' > "$W/keycloak"
 t "not ready: progress line" 1 "Waiting for Keycloak and the console: keycloak: Synced Progressing; console Route: not created yet"
 t "not ready: times out pointing to make status" 1 "error: not ready after .*Run make status" "library create-secrets ran"

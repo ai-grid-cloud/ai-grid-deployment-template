@@ -78,3 +78,10 @@ replacements:
           - spec.generators.0.git.values.hubCertManager
           - spec.generators.1.matrix.generators.0.git.values.hubCertManager
           - spec.generators.2.git.values.hubCertManager
+  - source: { kind: ConfigMap, name: deployment-inputs, fieldPath: data.consoleTrustedCA }
+    targets:
+      - select: { group: argoproj.io, kind: ApplicationSet, name: apps }
+        fieldPaths:
+          - spec.generators.0.git.values.consoleTrustedCA
+          - spec.generators.1.matrix.generators.0.git.values.consoleTrustedCA
+          - spec.generators.2.git.values.consoleTrustedCA

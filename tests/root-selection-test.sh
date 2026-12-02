@@ -39,6 +39,7 @@ catalogRepoURL=https://git.example.com/acme/catalog.git
 catalogRevision=release
 keycloakOverlay=core
 hubCertManager=library
+consoleTrustedCA=none
 ENV
 
 render() { oc kustomize "$D/root" > "$T/root.yaml"; }
@@ -194,6 +195,17 @@ PY
       | .url == "https://git.example.com/acme/catalog.git" and .branch == "release"' >/dev/null
   }
   t "console writes to the catalog input" console_catalog
+  ca_req() { jq -c --arg o "$1" '[.[] | select(.params.metadata.name == "console")][0] | {templatePatch, options, params}
+    | .params.values.consoleTrustedCA = $o' "$T/requests.json"; }
+  ca_value() { ca_req "$1" | "$TP" | yq -o=json '.spec' | jq -c '[.sources[] | select(.helm) | .helm.valuesObject.backend] | .[0]'; }
+  ca_none() { app console | jq -e '[.sources[] | select(.helm) | .helm.valuesObject.backend] | .[0] | has("trustedCABundle") | not' >/dev/null; }
+  t "consoleTrustedCA=none: the console's values have no trustedCABundle (an older pinned chart refuses it)" ca_none
+  ca_inject() { ca_value inject | jq -e '.trustedCABundle == {"inject": true} and .git.url == "https://git.example.com/acme/catalog.git"' >/dev/null; }
+  t "consoleTrustedCA=inject: OpenShift fills the bundle; the rest of backend is kept" ca_inject
+  ca_map() { ca_value configMap:my-ca | jq -e '.trustedCABundle == {"configMapName": "my-ca"} and .clusterWrites == true' >/dev/null; }
+  t "consoleTrustedCA=configMap:NAME: the console trusts that ConfigMap" ca_map
+  ca_bad() { local v; for v in yes configMap: configMap:My_CA my-ca configMap:a..b; do ! ca_req "$v" | "$TP" >/dev/null 2>&1 || { echo "accepted: $v"; return 1; }; done; }
+  t "any other consoleTrustedCA fails the Application" ca_bad
   grid_ca() {
     app grid-bootstrap | jq -e '[.sources[] | select(.helm) | .helm.parameters[]] | any(.name == "external.certManager.ca.mode" and .value == "Generate")' >/dev/null
   }

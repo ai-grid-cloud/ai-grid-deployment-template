@@ -29,7 +29,7 @@ placeholders="$(cd "$dir" && grep -rnoE --include='*.yaml' --include='*.yml' --i
 if [ -f "$dir/.config/clusters.yaml" ] || [ -f "$dir/clusters.yaml" ]; then . "$(dirname "$0")/clusters.sh"; clusters_load "$dir" || exit 1; fi
 # Every input the root declares must be set to a value.
 unset_inputs=""
-for n in deploymentRepoURL deploymentRevision catalogRepoURL catalogRevision keycloakOverlay hubCertManager libraryRepoURL libraryRevision; do
+for n in deploymentRepoURL deploymentRevision catalogRepoURL catalogRevision keycloakOverlay hubCertManager consoleTrustedCA libraryRepoURL libraryRevision; do
   v="$(deployment_input "$n")"
   [ -n "$v" ] && [ "$v" = "${v#REQUIRED-}" ] || unset_inputs="$unset_inputs $n"
 done
@@ -41,6 +41,13 @@ left=$(cd "$dir" && { [ ! -d values/clusters ] || echo values/clusters/; ls -d a
 # whole ApplicationSet on the hub, so it fails here first.
 v="$(deployment_input keycloakOverlay)"; case "$v" in core|default|REQUIRED-*|"") ;; *) echo "keycloakOverlay is $v: core or default"; exit 1 ;; esac
 v="$(deployment_input hubCertManager)"; case "$v" in library|platform|site|REQUIRED-*|"") ;; *) echo "hubCertManager is $v: library, platform or site"; exit 1 ;; esac
+v="$(deployment_input consoleTrustedCA)"
+# configMap:NAME: a ConfigMap name, as the console chart's schema checks it.
+ca_re='^((none|inject|configMap:[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*|REQUIRED-.*))?$'
+[[ "$v" =~ $ca_re ]] && [ "${#v}" -le 263 ] || { echo "consoleTrustedCA is $v: none, inject or configMap:NAME"; exit 1; }
+# certs/git/HOST.pem: readable certificates, named for their server.
+bash "$(dirname "$0")/git-ca.sh" check "$dir" || exit 1
+v="$(deployment_input hubCertManager)"
 # site is still accepted, so an existing deployment's root renders, but only a
 # hub that is also a site used it, and that isn't supported.
 [ "$v" != site ] || echo "warning: hubCertManager=site is for a hub that is also a site (all-in-one), which isn't supported: set library or platform (docs/upstream-main-limits.md L17, L18)" >&2

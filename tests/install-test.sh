@@ -82,7 +82,7 @@ setup() { # NAME: a deployment repository $D and a stub directory $W, for one ca
   D="$T/$1/repo" W="$T/$1/stub"; mkdir -p "$W" "$D/.config"
   cp -R "$SRC/scripts" "$D/"
   for s in login.sh set-library.sh check-deployment.sh empty-catalog.sh \
-      install-report.sh provider-admin.sh check-prerequisites.sh gateway-nodes.sh; do fake "$s"; done
+      install-report.sh provider-admin.sh check-prerequisites.sh gateway-nodes.sh git-ca.sh; do fake "$s"; done
   # As the real one: writes its default hubCertManager=library when the file doesn't set it.
   fake set-inputs.sh 'grep -q "^[[:space:]]*hubCertManager=" "$REPO/root/inputs.env" 2>/dev/null || echo hubCertManager=library >> "$REPO/root/inputs.env"'
   fake ready-check.sh '[ ! -f "$STUB_DIR/ready-check.sh.rc" ] || { echo "OK   hub Applications"; echo "FAIL site site-a: not available"; echo "Not ready: see FAIL above."; }'
@@ -178,6 +178,7 @@ run
 t "rerun: every step already done; console-secrets always reruns" eval '[ "$rc" = 0 ] && ! grep -q "^bootstrap-hub" "$W/calls.log" &&
   grep -q "^create-console-secrets.sh" "$W/calls.log" &&
   grep -q "^== bootstrap" <<<"$out"'
+t "rerun: still gives Argo CD your Git servers' CAs" eval '[ "$rc" = 0 ] && grep -qx "git-ca.sh argocd" "$W/calls.log"'
 t "rerun: still labels the hub's Submariner gateway nodes" eval '[ "$rc" = 0 ] && grep -qx "gateway-nodes.sh hub" "$W/calls.log"'
 setup rerun-gw
 printf '%s' "$root_at_head" > "$W/deployment-root"; echo '{}' > "$W/console-secret"; echo '{}' > "$W/hub-pull-secret"

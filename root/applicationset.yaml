@@ -55,6 +55,7 @@ spec:
           catalogRevision: REQUIRED-catalogRevision
           keycloakOverlay: REQUIRED-keycloakOverlay
           hubCertManager: REQUIRED-hubCertManager
+          consoleTrustedCA: REQUIRED-consoleTrustedCA
         repoURL: *libraryRepoURL
         revision: *libraryRevision
         files:
@@ -128,7 +129,10 @@ spec:
   # - keycloak: apps/keycloak/overlays/<keycloakOverlay>: core, the saas broker
   #   realm with no example tenants or test users; or default, which adds the
   #   library's example organizations and test users (test deployments only).
-  # - console: commits models and subscriptions to catalogRepoURL.
+  # - console: commits models and subscriptions to catalogRepoURL. With
+  #   consoleTrustedCA=inject or configMap:NAME, its backend also trusts those
+  #   CAs (the chart's backend.trustedCABundle, from library commit a7628e6);
+  #   with none, the value isn't set, which an older pinned chart needs.
   # - limitador-redis: Limitador runs on the sites, so no storage config here.
   # - rhoai: grid-bootstrap owns the global binding.
   # Then every @<name>@ is replaced from the generator's values. An unset input
@@ -166,7 +170,14 @@ spec:
     {{- $_ := set $spec.source "path" (printf "apps/keycloak/overlays/%s" $.values.keycloakOverlay) }}
     {{- end }}
     {{- if eq .metadata.name "console" }}
+    {{- $ca := $.values.consoleTrustedCA }}
+    {{- if not (and (regexMatch "^(none|inject|configMap:[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$" $ca) (le (len $ca) 263)) }}{{ fail "invalid input: consoleTrustedCA (none, inject or configMap:NAME)" }}{{ end }}
     {{- range $spec.sources }}{{ if hasKey . "helm" }}
+    {{- if eq $ca "inject" }}
+    {{- $_ := set .helm.valuesObject.backend "trustedCABundle" (dict "inject" true) }}
+    {{- else if ne $ca "none" }}
+    {{- $_ := set .helm.valuesObject.backend "trustedCABundle" (dict "configMapName" (trimPrefix "configMap:" $ca)) }}
+    {{- end }}
     {{- $git := .helm.valuesObject.backend.git }}
     {{- $_ := set $git "url" $.values.catalogRepoURL }}
     {{- $_ := set $git "branch" $.values.catalogRevision }}

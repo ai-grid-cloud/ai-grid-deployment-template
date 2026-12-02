@@ -304,6 +304,8 @@ step_bootstrap() {
   if exists applications.argoproj.io deployment-root -n openshift-gitops &&
       exists secret rhoai-quay-pull-secret -n rhoai-prerequisites; then
     echo "deployment-root and the hub pull secret exist: the hub is bootstrapped."
+    # A Git server's CA added or changed since (certs/git/).
+    run_step bootstrap git-ca.sh argocd
     # bootstrap-hub.sh labels them; a hub bootstrapped before it did gets them here.
     # A hub-only install with no sites yet has no tunnel to carry, so there it
     # only warns.
