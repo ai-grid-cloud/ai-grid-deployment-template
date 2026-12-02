@@ -183,6 +183,7 @@ Replace `CATALOG_REPO_URL` with your catalog repository's URL, such as
 | `root/inputs.env` | `catalogRepoURL` | `CATALOG_REPO_URL` |
 | `root/inputs.env` | `keycloakOverlay` | `core` |
 | `root/inputs.env` | `hubCertManager` | `library` |
+| `root/inputs.env` | `consoleTrustedCA` | `configMap:ai-grid-git-ca` when `certs/git/` has a `.pem` file, else `none` |
 | `hub/catalog/*.yaml` | The catalog's repository and revision | `catalogRepoURL` and `catalogRevision` from `root/inputs.env` |
 
 `root/inputs.env` is yours: the template doesn't have it, so `make update` never changes it.
@@ -250,6 +251,57 @@ Any OperatorGroup there is the platform's unless the library's Argo CD Applicati
 says to set `platform`. If you skip `make inputs` and run the [hands-off install](09-hands-off.md), so that
 `root/inputs.env` doesn't set `hubCertManager` yet, the install checks the hub itself and writes `platform` or
 `library`.
+
+### A Git server with a private CA
+
+If your deployment or catalog repository is on a Git server whose certificate a private CA signed, or that's
+self-signed, such as your own Forgejo or GitLab, give the hub that CA before your first push. GitHub needs none of
+this. Two things on the hub read those repositories, and each has its own list of CAs: Argo CD, which reads both, and
+the provider console's backend, which writes to the catalog.
+
+1. Save the server's CA certificates, PEM, in `certs/git/HOST.pem`. Replace `HOST` with the hostname in the
+   repository's URL, with no port, such as `certs/git/git.example.com.pem`. For a self-signed certificate, save that
+   certificate. Add one file for each server. They're certificates, not secrets: commit them.
+2. Run `make inputs` again. With a file in `certs/git/`, it sets `consoleTrustedCA=configMap:ai-grid-git-ca`, so the
+   console trusts the same CAs. A value that's already set is kept: if `root/inputs.env` says `none`, change it to
+   `configMap:ai-grid-git-ca` yourself.
+3. Commit `certs/git/` and `root/inputs.env`, and push. `make install` pushes only `root/` and `hub/catalog/`, so
+   `certs/git/` is yours to commit.
+
+`make bootstrap` adds each file to Argo CD's list, ConfigMap `openshift-gitops/argocd-tls-certs-cm`, before it applies
+your root, and `make console-secrets` writes ConfigMap `ai-grid-provider-console/ai-grid-git-ca` from them. After you
+change a file on an installed hub, run `make git-ca`, which does both. Whenever the console's ConfigMap changes, the console restarts to read it. If the console still reports
+`x509: certificate signed by unknown authority` for the catalog, run `make git-ca`: with
+`consoleTrustedCA=configMap:ai-grid-git-ca`, it always restarts the console. Argo CD trusts only
+`HOST.pem` for that host, so `make check` refuses `certs/git/github.com.pem`. Deleting a file doesn't remove its
+entry from Argo CD's list.
+
+`consoleTrustedCA` takes these values:
+
+- `none`: the console trusts only its image's public CAs.
+- `configMap:ai-grid-git-ca`: the template's ConfigMap, from `certs/git/`.
+- `inject`: the cluster already keeps your CA in `proxy/cluster` `spec.trustedCA`, and OpenShift fills the console's
+  bundle from it.
+- `configMap:NAME`: a ConfigMap of yours in namespace `ai-grid-provider-console`, whose key `ca-bundle.crt` holds
+  your CAs. Create it yourself; the console waits for it.
+
+Any value but `none` needs the library at commit `a7628e6` or later, whose console chart has the setting
+([trusted CAs](https://github.com/ai-grid-cloud/ai-grid-provider-console/blob/353be4d57210f4f8f278972dd7ec7c3b070910ea/charts/ai-grid-provider-console/README.md#trusted-cas)).
+
+The scripts on your computer read the same repositories with your own git. Trust the CA for that server only, so
+that GitHub keeps its usual trust:
+
+```sh
+git config --global http.https://HOST/.sslCAInfo "$PWD/certs/git/HOST.pem"
+```
+
+If the repository's URL has a port, include it: `http.https://HOST:PORT/.sslCAInfo`. Git matches the port, and
+Argo CD doesn't, so `certs/git/HOST.pem` has no port.
+
+`make prereqs`, `make install` and `make bootstrap` check that the hub can read your repositories, trusting only
+`certs/git/HOST.pem` for that host, as Argo CD will. A file that doesn't validate the server is a `FAIL`, which stops
+the install before it writes to the hub. Every step refuses a file whose host isn't the deployment's, the catalog's or the
+library's repository host, or a repository URL with capitals in its host.
 
 The portal's sign-in redirects need nothing from you: the library's Keycloak registers
 `https://maas.SITE_APPS_DOMAIN/oauth2/callback` for every ingress or combined site itself, with its CronJob

@@ -13,7 +13,7 @@ export QUAY_AUTH_FILE CATALOG_TOKEN_FILE LIBRARY ALLOW_GENERIC_LOGIN KEYCLOAK_NA
 
 .PHONY: help config fetch-ca login prereqs inputs check bootstrap status console-secrets console-call test test-upstream update \
   site-check site-detach site-wipe site-import site-status tenant-call \
-  empty-catalog uninstall-site uninstall-hub uninstall-check install provider-admin ready-check test-tenants
+  empty-catalog git-ca uninstall-site uninstall-hub uninstall-check install provider-admin ready-check test-tenants
 
 # The site targets work on the only site in clusters.yaml; with several, set
 # SITE=NAME. Targets that change a cluster without asking preview by default;
@@ -61,6 +61,9 @@ status: ## Show how the hub's install is going; read-only (pages 3 and 4)
 
 console-secrets: ## Create the console's secrets from your catalog token (page 4)
 	@scripts/create-console-secrets.sh
+
+git-ca: ## Give Argo CD and the console the Git servers' private CAs in certs/git/HOST.pem, and restart the console when its CAs come from there (page 2)
+	@scripts/git-ca.sh all
 
 # The recipe reads METHOD, BODY and BODY_FILE from its environment (make exports
 # them from the command line), so quotes and newlines arrive as typed. Make still

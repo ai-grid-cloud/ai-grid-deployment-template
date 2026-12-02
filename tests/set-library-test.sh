@@ -47,7 +47,7 @@ renders() { # REVISION: the root still renders, and every generator reads the li
   local r="$T/render"
   rm -rf "$r"; mkdir -p "$r"; cp -R "$D/root" "$r/"
   printf '%s\n' deploymentRepoURL=https://git.example.com/d.git deploymentRevision=main \
-    catalogRepoURL=https://git.example.com/c.git catalogRevision=main keycloakOverlay=core hubCertManager=library > "$r/root/inputs.env"
+    catalogRepoURL=https://git.example.com/c.git catalogRevision=main keycloakOverlay=core hubCertManager=library consoleTrustedCA=none > "$r/root/inputs.env"
   oc kustomize "$r/root" > "$r/out.yaml" 2>&1 || { out=$(cat "$r/out.yaml"); return 1; }
   KUBECONFIG=/dev/null oc label --local -f "$r/out.yaml" ai-grid.dev/read=true -o json |
     jq -s '[.[] | if .kind == "List" then .items[] else . end | select(.kind == "ApplicationSet")][0]' > "$r/as.json"

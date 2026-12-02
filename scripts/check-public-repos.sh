@@ -78,17 +78,29 @@ for key in http.proxy http.sslCAInfo http.sslCAPath; do
 done
 
 # git with nothing of yours: no config, credential helper, askpass or prompt.
-anon_git() { # WORKDIR URL: git ls-remote --heads URL; stderr to WORKDIR/err
-  local work=$1 url=$2 nope pid watch rc var pass=()
+# With CAFILE (certs/git/HOST.pem, scripts/git-ca.sh), it trusts that file
+# alone, as the hub's Argo CD will for that host, whatever the URL's port: none
+# of your CA settings, so a wrong file fails here, before the hub is touched.
+anon_git() { # WORKDIR URL [CAFILE]: git ls-remote --heads URL; stderr to WORKDIR/err
+  local work=$1 url=$2 cafile=${3:-} nope pid watch rc var pass=() cfg=()
   nope=$(type -P false || echo /usr/bin/false)
   for var in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy \
       GIT_SSL_CAINFO GIT_SSL_CAPATH SSL_CERT_FILE SSL_CERT_DIR; do
+    case "$cafile:$var" in ?*:GIT_SSL_*) continue ;; esac   # with a CA file, it alone decides
     [ -z "${!var:-}" ] || pass+=("$var=${!var}")
   done
+  cfg=(${net_config[@]+"${net_config[@]}"})
+  if [ -n "$cafile" ]; then
+    cfg=()
+    for var in ${net_config[@]+"${net_config[@]}"}; do
+      case "$var" in -c|http.sslCAInfo=*|http.sslCAPath=*) ;; *) cfg+=(-c "$var") ;; esac
+    done
+    pass+=("GIT_SSL_CAINFO=$cafile")
+  fi
   ( cd "$work/home" && exec env -i PATH="$PATH" HOME="$work/home" XDG_CONFIG_HOME="$work/home" ${pass[@]+"${pass[@]}"} \
       GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=/nonexistent GIT_CEILING_DIRECTORIES="$work" \
       GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$nope" SSH_ASKPASS="$nope" GCM_INTERACTIVE=never \
-      git -c credential.helper= -c core.askPass="$nope" ${net_config[@]+"${net_config[@]}"} ls-remote --heads -- "$url" ) \
+      git -c credential.helper= -c core.askPass="$nope" ${cfg[@]+"${cfg[@]}"} ls-remote --heads -- "$url" ) \
     >/dev/null 2>"$work/err" </dev/null & pid=$!
   # The watchdog kills its own sleep when it's stopped, so no sleep outlives it.
   ( s=""; trap 'kill "$s" 2>/dev/null; exit 0' TERM
@@ -114,7 +126,9 @@ check() { # NAME URL WHERE: WHERE is where the URL came from, for the fix
        return 0 ;;
   esac
   work=$(mktemp -d); mkdir "$work/home"
-  if anon_git "$work" "$url"; then
+  host=${url#https://}; host=${host%%/*}; host=${host##*@}
+  cafile="$dir/certs/git/${host%%:*}.pem"; [ -f "$cafile" ] || cafile=""
+  if anon_git "$work" "$url" "$cafile"; then
     line ok "$name" "$url: readable with no login"
     rm -rf "$work"; return 0
   fi
@@ -132,6 +146,8 @@ check() { # NAME URL WHERE: WHERE is where the URL came from, for the fix
     if [ "$host" = github.com ]; then fix="make it public (gh repo edit $repo --visibility public --accept-visibility-change-consequences)"
     else fix="make it public on $host"; fi
     line FAIL "$name" "$url is private or doesn't exist: the hub reads this repository without a login: $fix; private repositories aren't supported ($err)"
+  elif [ -n "$cafile" ] && grep -qiE 'certificate problem|certificate verify|unable to get local issuer|self.signed|unknown authority|subject name' "$work/err"; then
+    line FAIL "$name" "$url: certs/git/${host%%:*}.pem doesn't validate ${host%%:*} ($err): the hub's Argo CD would trust only that file for it; save the CA that signed the server's certificate there"
   elif grep -qiE "could not resolve|failed to connect|couldn't connect|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|ssl|tls|certificate" "$work/err"; then
     line "$network" "$name" "$url: can't reach $host ($err); a network error, not a login one: check your network or proxy, then run this again"
   else

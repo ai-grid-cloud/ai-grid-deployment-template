@@ -20,7 +20,8 @@ worker nodes or the network.
   neither.
 - [ ] **A public deployment repository and a public catalog repository.** The hub's Argo CD reads both with no
   login, so private repositories aren't supported. `make prereqs` and `make install` check each one with an
-  anonymous `git ls-remote`.
+  anonymous `git ls-remote`. On a Git server with a private or self-signed CA, save the CA in `certs/git/HOST.pem`
+  before you run the install ([a Git server with a private CA](02-repositories.md#a-git-server-with-a-private-ca)).
 - [ ] **A default StorageClass on each cluster.**
 - [ ] **No platform cert-manager Operator on a site.** An OperatorGroup in a site's namespace `cert-manager-operator`
   that OpenShift AI's chart didn't create stops the install's `site` step: such a site can't join the grid yet

@@ -3,7 +3,8 @@
 # the repository:
 #
 #   root/inputs.env   deploymentRepoURL, deploymentRevision, catalogRepoURL,
-#                     catalogRevision, keycloakOverlay, hubCertManager
+#                     catalogRevision, keycloakOverlay, hubCertManager,
+#                     consoleTrustedCA
 #   hub/catalog/      the catalog repository and revision, from inputs.env
 #
 # deploymentRepoURL is this repository's origin, catalogRepoURL the argument or catalog.url;
@@ -14,7 +15,10 @@
 # platform when the hub already runs the platform's cert-manager. A third
 # value, site, is accepted only so an existing deployment's root still renders:
 # it was for a hub that is also a site, which isn't supported, and
-# check-deployment.sh (run last) warns about it. root/inputs.env is yours: the
+# check-deployment.sh (run last) warns about it. consoleTrustedCA is the extra
+# CAs the console's backend trusts: configMap:ai-grid-git-ca when certs/git/ has
+# a .pem file (scripts/git-ca.sh writes that ConfigMap), else none; or inject, or
+# configMap:NAME for a ConfigMap of yours. root/inputs.env is yours: the
 # template has none, and root/kustomization.yaml copies its values into the
 # root. A value that's already set in it is left alone. hub/catalog/ always follows inputs.env: it's
 # rewritten from it on every run. It reads no cluster.
@@ -67,7 +71,7 @@ origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || { echo "error: this
 deployment=$(https_url "$origin")
 
 DIR=$dir python3 - "$deployment" "$catalog" <<'PY'
-import os, re, sys
+import glob, os, re, sys
 deployment, catalog = sys.argv[1:]
 d = os.environ["DIR"]
 
@@ -75,7 +79,8 @@ d = os.environ["DIR"]
 path = "root/inputs.env"
 f = os.path.join(d, path)
 want = [("deploymentRepoURL", deployment), ("deploymentRevision", "main"), ("catalogRepoURL", catalog),
-        ("catalogRevision", "main"), ("keycloakOverlay", "core"), ("hubCertManager", "library")]
+        ("catalogRevision", "main"), ("keycloakOverlay", "core"), ("hubCertManager", "library"),
+        ("consoleTrustedCA", "configMap:ai-grid-git-ca" if glob.glob(os.path.join(glob.escape(d), "certs", "git", "*.pem")) else "none")]
 lines = open(f).read().splitlines() if os.path.exists(f) else [
     "# Your deployment's inputs (install guide, page 2), written by scripts/set-inputs.sh.",
     "# root/kustomization.yaml copies them into the root. This file is yours: the",

@@ -53,6 +53,7 @@ check "deploymentRepoURL from origin, as https" grep -qx 'deploymentRepoURL=http
 check "deploymentRevision main" grep -qx 'deploymentRevision=main' "$k"
 check "catalogRepoURL from the argument, as https" grep -qx 'catalogRepoURL=https://github.com/acme/catalog.git' "$k"
 check "catalogRevision main" grep -qx 'catalogRevision=main' "$k"
+check "consoleTrustedCA none" grep -qx 'consoleTrustedCA=none' "$k"
 check "no tenant IdP input (upstream main has none)" eval '! grep -q "^idp" "$k"'
 check "hub/catalog names the catalog and its revision" eval '[ "$(cat_values "$d")" = "https://github.com/acme/catalog.git main " ]'
 check "root files untouched" eval 'cmp -s "$T/kustomization-before" "$d/root/kustomization.yaml" && cmp -s "$T/self-before" "$d/root/self.yaml" && cmp -s "$T/appset-before" "$d/root/applicationset.yaml"'
@@ -93,6 +94,15 @@ d4=$(repo opts https://github.com/acme/deploy.git); printf 'options:\n  GATE_REA
 t "a URL argument ignores the options: section" 0 "every repository is an input" \
   "$d4/scripts/set-inputs.sh" https://github.com/acme/catalog.git
 t "two arguments: usage" 2 "usage: set-inputs.sh \[CATALOG_REPO_URL\]" "$d2/scripts/set-inputs.sh" a b
+
+# A private CA for the Git server (certs/git/HOST.pem): the console trusts it too.
+dc=$(repo git-ca https://git.example.com/acme/deploy.git); mkdir -p "$dc/certs/git"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout /dev/null -out "$dc/certs/git/git.example.com.pem" -days 2 -subj /CN=git.example.com >/dev/null 2>&1
+t "with certs/git/HOST.pem: consoleTrustedCA is the template's ConfigMap" 0 "consoleTrustedCA = configMap:ai-grid-git-ca" \
+  "$dc/scripts/set-inputs.sh" https://git.example.com/acme/catalog.git
+sed -i.bak 's#^consoleTrustedCA=.*#consoleTrustedCA=none#' "$dc/root/inputs.env"; rm "$dc/root/inputs.env.bak"
+t "  ... a value that's set is kept, with a warning that the console won't trust certs/git" 0 "^warning: certs/git .*consoleTrustedCA=none" \
+  "$dc/scripts/set-inputs.sh" https://git.example.com/acme/catalog.git
 
 # hubCertManager=site is kept (an existing deployment's root still renders),
 # with a warning: it was for a hub that is also a site, which isn't supported.

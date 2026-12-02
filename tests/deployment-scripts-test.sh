@@ -26,6 +26,7 @@ catalogRepoURL=https://git.example.com/acme/catalog.git
 catalogRevision=main
 keycloakOverlay=core
 hubCertManager=library
+consoleTrustedCA=none
 ENV
   sed -i.bak -E "s#https://github.com/ai-grid-cloud/ai-grid-cluster-gitops.git#https://git.example.com/acme/library.git#" "$d/root/applicationset.yaml"
   rm "$d/root/applicationset.yaml.bak"
@@ -99,6 +100,21 @@ t "hubCertManager=site still renders, with a warning: all-in-one isn't supported
   "warning: hubCertManager=site is for a hub that is also a site \(all-in-one\), which isn't supported: set library or platform" bash scripts/check-deployment.sh "$d"
 t "hubCertManager=library: no such warning" 0 "^ok$" bash -c 'out=$(bash scripts/check-deployment.sh "$0" 2>&1) && ! grep -q "hubCertManager=site" <<<"$out" && echo ok' "$(fixture lib-cm)"
 
+d=$(fixture bad-ca)
+sed -i.bak 's#^consoleTrustedCA=.*#consoleTrustedCA=my-ca#' "$d/root/inputs.env"
+t "an unknown consoleTrustedCA fails the check" 1 "consoleTrustedCA is my-ca: none, inject or configMap:NAME" bash scripts/check-deployment.sh "$d"
+for v in configMap:a..b configMap:a.-b "configMap:$(printf 'a%.0s' $(seq 1 254))"; do
+  d=$(fixture bad-ca-name); sed -i.bak "s#^consoleTrustedCA=.*#consoleTrustedCA=$v#" "$d/root/inputs.env"
+  t "consoleTrustedCA=${v:0:20}...: a name the chart refuses fails the check" 1 "consoleTrustedCA is .*: none, inject or configMap:NAME" bash scripts/check-deployment.sh "$d"
+done
+d=$(fixture no-ca-input)
+sed -i.bak '/^consoleTrustedCA=/d' "$d/root/inputs.env"
+t "an inputs.env from before consoleTrustedCA: the error names it and the line to add" 1 \
+  "root/inputs.env doesn't set consoleTrustedCA.*add consoleTrustedCA=none" bash scripts/check-deployment.sh "$d"
+d=$(fixture bad-git-ca)
+mkdir -p "$d/certs/git"; echo nothing > "$d/certs/git/git.example.com.pem"
+t "a certs/git file with no certificate fails the check" 1 "certs/git/git.example.com.pem: .*certificate" bash scripts/check-deployment.sh "$d"
+
 d=$(fixture old-site-files)
 mkdir -p "$d/values/clusters/site-a" "$d/sites/site-a/maas-tls"; : > "$d/values/clusters/site-a/rhoai.yaml"; : > "$d/apps/site-a-maas-tls.yaml"
 t "per-site files from an earlier template fail the check, named" 1 "per-site files the library's main branch doesn't read: values/clusters/ apps/site-a-maas-tls.yaml sites/site-a/maas-tls" \
@@ -169,6 +185,15 @@ printf '{"auths":{"quay.io/rhoai":{"auth":"dTpw"},"registry.stage.redhat.io":{"a
 env PATH="$T/ocbin:$PATH" QUAY_AUTH_FILE="$T/rhoai.json" bash scripts/bootstrap-hub.sh --deployment "$d" >/dev/null 2>&1 || true
 t "bootstrap-hub sets the controller's memory from the library" 0 '"limits":\{"memory":"8Gi"\}' grep "patch argocd openshift-gitops" "$T/oc.log"
 t "  ... before it applies the root" 0 "^ok$" bash -c 'p=$(grep -n "patch argocd" "$0" | head -1 | cut -d: -f1); r=$(grep -n "apply -f -" "$0" | head -1 | cut -d: -f1); [ -n "$p" ] && [ -n "$r" ] && [ "$p" -lt "$r" ] && echo ok' "$T/oc.log"
+
+# A private CA for the Git server goes into Argo CD's list before the root, which Argo CD reads from that server.
+openssl req -x509 -newkey rsa:2048 -nodes -keyout /dev/null -out "$T/git-ca.pem" -days 2 -subj /CN=git.example.com >/dev/null 2>&1
+mkdir -p "$d/certs/git"; cp "$T/git-ca.pem" "$d/certs/git/git.example.com.pem"
+cp "$T/oc.log" "$T/oc.log.noca"; : > "$T/oc.log"
+env PATH="$T/ocbin:$PATH" QUAY_AUTH_FILE="$T/rhoai.json" bash scripts/bootstrap-hub.sh --deployment "$d" >/dev/null 2>&1 || true
+t "bootstrap-hub adds certs/git to Argo CD before it applies the root" 0 "^ok$" bash -c 'p=$(grep -n "patch configmap argocd-tls-certs-cm" "$0" | head -1 | cut -d: -f1); r=$(grep -n "apply -f -" "$0" | head -1 | cut -d: -f1); [ -n "$p" ] && [ -n "$r" ] && [ "$p" -lt "$r" ] && echo ok' "$T/oc.log"
+rm -r "$d/certs"; cp "$T/oc.log.noca" "$T/oc.log"
+t "without certs/git, bootstrap-hub leaves Argo CD's list alone" 0 "^ok$" bash -c '! grep -q argocd-tls-certs-cm "$0" && echo ok' "$T/oc.log"
 
 t "bootstrap-hub labels two hub workers as Submariner gateways" 0 "^oc label node w2 submariner.io/gateway=true$" cat "$T/oc.log"
 t "  ... before its first apply" 0 "^ok$" bash -c 'l=$(grep -n "label node" "$0" | head -1 | cut -d: -f1); r=$(grep -n " apply" "$0" | head -1 | cut -d: -f1); [ -n "$l" ] && [ -n "$r" ] && [ "$l" -lt "$r" ] && echo ok' "$T/oc.log"

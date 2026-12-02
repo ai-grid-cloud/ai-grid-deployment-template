@@ -149,4 +149,35 @@ t "no catalog yet: skipped" eval '[ "$rc" = 0 ] && grep -qE "^skipped +catalog r
 out=$(env PATH="$T/bin:$PATH" CATALOG_REPO_URL="$CAT" "$SCRIPT" --tsv "$D" 2>&1) && rc=0 || rc=$?
 t "--tsv: three tab-separated fields" eval '[ "$rc" = 0 ] && [ "$(head -n1 <<<"$out")" = "$(printf "ok\tdeployment repository\t%s: readable with no login" "$DEP")" ]'
 
+# certs/git/HOST.pem: the check trusts that file alone for that host, port or not, as Argo CD does.
+mkdir -p "$D/certs/git"; : > "$D/certs/git/git.example.com.pem"
+inputs https://git.example.com:3000/acme/deploy.git "$CAT"
+git -C "$D" init -q 2>/dev/null || true; git -C "$D" config http.sslCAPath "$T/capath"
+run
+t "certs/git/HOST.pem, a URL with a port: git trusts only that file for it" eval '[ "$rc" = 0 ] &&
+  grep -qx "ENV GIT_SSL_CAINFO=$D/certs/git/git.example.com.pem" "$S/log"'
+t "  ... and not your http.sslCAPath, which would add CAs" eval '! awk "/^ARGS .*deploy.git/" "$S/log" | grep -q sslCAPath'
+run GIT_SSL_CAINFO="$T/mine.pem" GIT_SSL_CAPATH="$T/capath"
+t "  ... your exported GIT_SSL_CAINFO and GIT_SSL_CAPATH: git still runs, with the file alone" eval '[ "$rc" = 0 ] &&
+  [ "$(grep -c "^ARGS " "$S/log")" = 2 ] && dep=$(awk "/^ARGS /{on=/deploy.git/} on" "$S/log") &&
+  grep -qx "ENV GIT_SSL_CAINFO=$D/certs/git/git.example.com.pem" <<<"$dep" &&
+  ! grep -qE "^ENV GIT_SSL_(CAINFO=$T/mine.pem|CAPATH=$T/capath)$" <<<"$dep"'
+t "  ... the catalog, on another host, keeps your git settings" eval 'awk "/^ARGS .*catalog.git/" "$S/log" | grep -q "http.sslCAPath=$T/capath"'
+echo "fatal: unable to access 'https://git.example.com:3000/acme/deploy.git/': SSL certificate problem: self-signed certificate" > "$S/err.deploy"
+FLAGS=--network-warn run
+t "  ... a certificate error with that file: FAIL, even with --network-warn" eval '[ "$rc" = 1 ] &&
+  grep -qE "^FAIL +deployment repository .*certs/git/git.example.com.pem doesn.t validate git.example.com" <<<"$out"'
+for e in "error setting certificate verify locations:  CAfile: $D/certs/git/git.example.com.pem CApath: none" \
+    "SSL: no alternative certificate subject name matches target hostname 'git.example.com'"; do
+  echo "fatal: unable to access 'https://git.example.com:3000/acme/deploy.git/': $e" > "$S/err.deploy"
+  FLAGS=--network-warn run
+  t "  ... ${e%%:*}: FAIL as a bad CA file, not a network WARN" eval '[ "$rc" = 1 ] &&
+    grep -qE "^FAIL +deployment repository .*certs/git/git.example.com.pem doesn.t validate" <<<"$out"'
+done
+echo "fatal: unable to access 'https://git.example.com:3000/acme/deploy.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to git.example.com:3000" > "$S/err.deploy"
+FLAGS=--network-warn run
+t "  ... an SSL network error with that file: still a network WARN" eval '[ "$rc" = 0 ] &&
+  grep -qE "^WARN +deployment repository .*a network error" <<<"$out"'
+git -C "$D" config --unset http.sslCAPath; rm -f "$S/err.deploy" "$D/certs/git/git.example.com.pem"; FLAGS=
+
 echo "check-public-repos tests: $((total-fails)) ok, $fails failed"; exit "$fails"

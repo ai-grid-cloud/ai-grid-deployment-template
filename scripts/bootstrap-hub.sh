@@ -13,7 +13,8 @@
 #    label by hand; with no site in clusters.yaml yet (a hub-only install,
 #    sites added later) it only warns.
 # 2. Installs OpenShift GitOps from the library's bootstrap files.
-# 3. Applies the deployment's root/ (the root ApplicationSet and
+# 3. Adds your Git servers' private CAs, if any, to Argo CD (git-ca.sh), then
+#    applies the deployment's root/ (the root ApplicationSet and
 #    deployment-root). From then on Argo CD follows git; this script is not run
 #    again.
 # 4. Seeds the quay.io/rhoai pull secret and the registry.stage.redhat.io
@@ -124,6 +125,9 @@ oc apply -f "$lib/bootstrap/openshift-gitops-admin.yaml"
 patch=$(KUBECONFIG=/dev/null oc label --local -f "$lib/apps/gitops-config/manifests/argocd.yaml" ai-grid.dev/read=true -o json |
   jq -c '{spec: {controller: {resources: .spec.controller.resources}}}')
 oc patch argocd openshift-gitops -n openshift-gitops --type merge -p "$patch"
+# A private CA on your Git server (certs/git/): Argo CD reads root/ from there,
+# so it needs the CA first.
+bash "$here/git-ca.sh" argocd "$dir"
 printf "%s\n" "$DEPLOYMENT_ROOT" | oc apply -f -
 
 bash "$lib/apps/rhoai-prerequisites/create-hub-secret.sh"

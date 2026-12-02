@@ -14,6 +14,8 @@
 # keycloak is Synced and Healthy and the console's Route exists: up to
 # CONSOLE_WAIT_SECONDS (default 1800), checking every CONSOLE_WAIT_INTERVAL
 # seconds (default 20).
+# Then, with consoleTrustedCA=configMap:ai-grid-git-ca, it writes that
+# ConfigMap from certs/git/ (scripts/git-ca.sh).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/library.sh"
@@ -45,4 +47,6 @@ while :; do
   sleep "$interval"; waited=$((waited + interval))
 done
 echo "keycloak is Synced and Healthy, and the console is at https://$host."
+# Before the library's script, which restarts the console.
+"$here/git-ca.sh" console
 exec bash "$LIB/apps/console/create-secrets.sh" "$@"

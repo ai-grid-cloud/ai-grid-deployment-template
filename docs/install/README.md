@@ -72,6 +72,10 @@ library's `main` branch, which reads less from your deployment repository
    ([limits of `main`, L20](../upstream-main-limits.md#l20-model-runtimes-pull-only-from-registrystageredhatio)).
    Add the login (`stage:` in `.config/clusters.yaml`, or in your auth file), then rerun `make bootstrap` once:
    `make install` skips the bootstrap on a hub that already has its pull secret, so it doesn't add the login there.
+5. **The console's CAs (`consoleTrustedCA`).** `root/inputs.env` from before this input doesn't set it, and `make check`
+   says so. Add `consoleTrustedCA=none` to keep what you have, and commit it before you push. `make inputs`, and
+   `make install`, add it for you: `none`, or `configMap:ai-grid-git-ca` when `certs/git/` has a file. For a Git server with a
+   private CA, see [a Git server with a private CA](02-repositories.md#a-git-server-with-a-private-ca).
 
 ## Reference
 
